@@ -13,7 +13,7 @@ class AchievementStatus(Enum):
 #basarim türlerinin ortak atasi
 class AchievementBase(ABC):
     #ortak alanlari atar baslangic durumunu "LOCKED" yapar
-    def __init__(self ,points, game_id, player_id,achievement_id):
+    def __init__(self, achievement_id, player_id, game_id, points):
         self.achievement_id = achievement_id
         self.player_id = player_id
         self.game_id = game_id
