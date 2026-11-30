@@ -28,11 +28,8 @@ class AchievementBase(ABC):
     #Puani kontrol eder
     @points.setter
     def points(self, value):
-        if not isinstance(value, (int, float)) or isinstance(value, bool):
-            raise TypeError("Puan sayi olmalidir")
-        if value < 0:
-            raise ValueError("Puan negatif olamaz")
-            
+        if not self.is_valid_points(value):
+            raise ValueError("Puan negatif olmayan bir sayi olmalidir")
         self._points = value
 
     #statusu dondurur
@@ -62,9 +59,31 @@ class AchievementBase(ABC):
             raise InvalidStatusTransitionError("Basarim zaten acik.")
         self._status = AchievementStatus.UNLOCKED
 
-    # unlock'un yaptiginin tersini yapip farkli bir hata dondurur
+    #Acik basirimi geri alir, acik degilse hata firlatir
     def revoke(self):
         if  self._status == AchievementStatus.UNLOCKED:
             self._status = AchievementStatus.REVOKED
         else:
             raise InvalidStatusTransitionError("sadece acik basarim geri alinabilir.")
+
+    
+    @classmethod
+    def from_dict(cls, data):
+        return cls(**data)
+
+    
+    @classmethod
+    def from_dict_list(cls, rows):
+        return [cls.from_dict(row) for row in rows]
+
+    
+    @staticmethod
+    def calculate_percentage(current, target):
+        if target <= 0:
+            raise ValueError("Hedef 0 ya da negatif olamaz.")
+        return min(current / target * 100, 100)
+
+    
+    @staticmethod
+    def is_valid_points(value):
+        return isinstance(value, (int, float)) and not isinstance(value, bool) and value >= 0
