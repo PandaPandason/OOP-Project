@@ -66,7 +66,7 @@ class AchievementBase(ABC):
         else:
             raise InvalidStatusTransitionError("sadece acik basarim geri alinabilir.")
 
-    
+
     @classmethod
     def from_dict(cls, data):
         return cls(**data)
