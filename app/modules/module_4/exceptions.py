@@ -8,3 +8,6 @@ class AchievementNotFoundError(AchievementError):
 
 class DuplicateAchievementError(AchievementError):
     pass
+
+class FriendError(AchievementError):
+    pass

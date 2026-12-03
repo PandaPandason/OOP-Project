@@ -2,7 +2,6 @@ from abc import ABC, abstractmethod
 from enum import Enum
 from .exceptions import InvalidStatusTransitionError
 
-
 #Basarim durumlarini tanimliyor
 class AchievementStatus(Enum):
     LOCKED = "locked"
@@ -65,7 +64,6 @@ class AchievementBase(ABC):
             self._status = AchievementStatus.REVOKED
         else:
             raise InvalidStatusTransitionError("sadece acik basarim geri alinabilir.")
-
 
     @classmethod
     def from_dict(cls, data):
