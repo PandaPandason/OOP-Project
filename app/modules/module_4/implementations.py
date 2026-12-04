@@ -15,7 +15,7 @@ class StoryAchievement(AchievementBase):
     def chapter(self):
         return self._chapter
 
-        
+    
     @chapter.setter
     def chapter(self,value):
         if not isinstance(value, int) or isinstance(value, bool):
@@ -32,11 +32,6 @@ class StoryAchievement(AchievementBase):
     def check_unlock_condition(self, progress):
         return progress >= self.chapter
 
-
-# for a in [story, skill, social]:
-#   print(a.calculate_rewards())
-
-
 class SocialAchievement(AchievementBase):
     FRIENDS_BONUS = 5
 
@@ -52,8 +47,8 @@ class SocialAchievement(AchievementBase):
     def required_friends(self,value):
         if not isinstance(value, int) or isinstance(value, bool):
             raise TypeError("friends degeri tam sayi olmalidir.  ")
-        if value < 0:
-            raise ValueError("friends degeri negatif olamaz.")
+        if value < 1:
+            raise ValueError("friends degeri 1'den kucuk olamaz.")
 
         self._required_friends = value
 
@@ -112,11 +107,27 @@ class AchievementService:
         achievement.revoke()
         return achievement
 
-
-    # Oyuncunun açık başarımlarının toplam puanını hesaplar
     def calculate_total_points(self, player_id):
         achievements = self._repository.filter_by_player(player_id)
         return sum(a.points for a in achievements if a.status == AchievementStatus.UNLOCKED)
+
+    def update_progress(self,player_id,game_id,progress):
+        achievements = self._repository.filter_by_player(player_id)
+        game_achievements = [a for a in achievements if a.game_id == game_id]
+        newly_unlocked = []
+        
+        for a in game_achievements:
+            if a.status in (AchievementStatus.UNLOCKED, AchievementStatus.REVOKED):
+                continue
+            if a.check_unlock_condition(progress):
+                a.unlock()
+                newly_unlocked.append(a)
+            elif progress > 0:
+                a.status = AchievementStatus.IN_PROGRESS
+            if progress < 0:
+                raise ValueError("Ilerleme negatif olamaz.")
+        return newly_unlocked
+
 
 class SocialService:
     def __init__(self):
@@ -136,7 +147,7 @@ class SocialService:
         self._friends[player_id].add(friend_id)
         self._friends[friend_id].add(player_id)
 
-    def remove_friend (self,player_id,friend_id):
+    def remove_friend(self,player_id,friend_id):
         if not friend_id in self._friends.get(player_id, set()):
             raise FriendError("Bu kullanici ile hali hazirda arkadas degilsiniz.")
         self._friends[player_id].remove(friend_id)
@@ -145,5 +156,20 @@ class SocialService:
     def get_friends(self,player_id):
         return list(self._friends.get(player_id, set()))
 
+class LeaderboardService:
+    def __init__(self, achievement_service, repository):
+        self._achievement_service = achievement_service
+        self._repository = repository
 
-        
+    def get_leaderboard(self, limit = None):
+        player_ids = set()
+        for a in self._repository.get_all():
+            player_ids.add(a.player_id)
+
+        leaderboard = []
+        for id in player_ids:
+            leaderboard.append((id, self._achievement_service.calculate_total_points(id)))
+            
+        leaderboard = sorted(leaderboard, key=lambda pair: pair[1], reverse=True)
+        return leaderboard[:limit]
+

@@ -28,4 +28,7 @@ class AchievementRepository:
     def filter_by_game(self, game_id):
         return [x for x in self._items.values() if x.game_id == game_id]
 
+    def get_all(self):
+        return list(self._items.values())
+
     
