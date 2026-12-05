@@ -1,4 +1,3 @@
-
 #Hataların ana classı
 class AchievementError(Exception):
     pass

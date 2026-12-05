@@ -116,6 +116,13 @@ class AchievementService:
         game_achievements = [a for a in achievements if a.game_id == game_id]
         newly_unlocked = []
         
+    def update_progress(self, player_id, game_id, progress):
+        if progress < 0:
+            raise ValueError("Ilerleme negatif olamaz.")
+        achievements = self._repository.filter_by_player(player_id)
+        game_achievements = [a for a in achievements if a.game_id == game_id]
+        newly_unlocked = []
+
         for a in game_achievements:
             if a.status in (AchievementStatus.UNLOCKED, AchievementStatus.REVOKED):
                 continue
@@ -124,10 +131,8 @@ class AchievementService:
                 newly_unlocked.append(a)
             elif progress > 0:
                 a.status = AchievementStatus.IN_PROGRESS
-            if progress < 0:
-                raise ValueError("Ilerleme negatif olamaz.")
         return newly_unlocked
-
+    
 
 class SocialService:
     def __init__(self):
