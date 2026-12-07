@@ -10,6 +10,7 @@ from app.modules.module_4.exceptions import (
 )
 from app.modules.module_4.implementations import (
     AchievementService,
+    HiddenAchievement,
     SkillAchievement,
     SocialAchievement,
     StoryAchievement,
@@ -38,6 +39,11 @@ def make_skill(achievement_id=2, player_id=10, game_id=100, points=80, target=50
 # Varsayilan degerlerle sosyal basarim uretir
 def make_social(achievement_id=3, player_id=10, game_id=100, points=40, friends=3):
     return SocialAchievement(achievement_id, player_id, game_id, points, friends)
+
+
+# Varsayilan degerlerle gizli basarim uretir
+def make_hidden(achievement_id=4, player_id=10, game_id=100, points=50, title="Gizli Hazine", target=7):
+    return HiddenAchievement(achievement_id, player_id, game_id, points, title, target)
 
 
 # Bos bir repository ve ona bagli servis uretir
@@ -477,3 +483,301 @@ def test_update_progress_skips_already_unlocked():
     service.define_achievement(make_story(achievement_id=1, chapter=2))
     service.update_progress(10, 100, 3)
     assert service.update_progress(10, 100, 3) == []
+
+
+# ---------------------------------------------------------------
+# 7. SocialService testleri
+# ---------------------------------------------------------------
+
+# Arkadaslik iki yonlu kaydedilir
+def test_add_friend_is_mutual():
+    social = SocialService()
+    social.add_friend(1, 2)
+    assert social.get_friends(1) == [2]
+    assert social.get_friends(2) == [1]
+
+
+# Oyuncu kendini arkadas ekleyemez
+def test_add_self_as_friend_raises():
+    with pytest.raises(FriendError):
+        SocialService().add_friend(1, 1)
+
+
+# Ayni arkadas ikinci kez eklenemez
+def test_add_duplicate_friend_raises():
+    social = SocialService()
+    social.add_friend(1, 2)
+    with pytest.raises(FriendError):
+        social.add_friend(1, 2)
+
+
+# Ters yonden tekrar ekleme de hata verir
+def test_add_duplicate_friend_reverse_order_raises():
+    social = SocialService()
+    social.add_friend(1, 2)
+    with pytest.raises(FriendError):
+        social.add_friend(2, 1)
+
+
+# Baskasiyla arkadas olan oyuncu yeni biriyle arkadas olabilir
+def test_add_friend_works_when_friend_has_other_friends():
+    social = SocialService()
+    social.add_friend(2, 3)
+    social.add_friend(1, 3)
+    assert sorted(social.get_friends(3)) == [1, 2]
+
+
+# Arkadasligi kaldirmak iki tarafi da temizler
+def test_remove_friend_removes_both_sides():
+    social = SocialService()
+    social.add_friend(1, 2)
+    social.remove_friend(1, 2)
+    assert social.get_friends(1) == []
+    assert social.get_friends(2) == []
+
+
+# Arkadas olmayan kisiyi cikarmak hata verir
+def test_remove_non_friend_raises():
+    with pytest.raises(FriendError):
+        SocialService().remove_friend(1, 2)
+
+
+# Kaydi olmayan oyuncunun arkadas listesi bostur
+def test_get_friends_unknown_player_returns_empty_list():
+    assert SocialService().get_friends(999) == []
+
+
+# Dondurulen liste degistirilse bile ic veri bozulmaz
+def test_get_friends_returns_copy():
+    social = SocialService()
+    social.add_friend(1, 2)
+    social.get_friends(1).clear()
+    assert social.get_friends(1) == [2]
+
+
+# ---------------------------------------------------------------
+# 8. LeaderboardService testleri
+# ---------------------------------------------------------------
+
+# Liderlik tablosu puana gore buyukten kucuge siralanir
+def test_leaderboard_sorted_descending():
+    repo, service = make_service()
+    board = LeaderboardService(service, repo)
+    service.define_achievement(make_story(achievement_id=1, player_id=10, points=50))
+    service.define_achievement(make_story(achievement_id=2, player_id=20, points=80))
+    service.unlock_achievement(1, 5)
+    service.unlock_achievement(2, 5)
+    assert board.get_leaderboard() == [(20, 80), (10, 50)]
+
+
+# Limit verilince sadece ilk N oyuncu doner
+def test_leaderboard_limit():
+    repo, service = make_service()
+    board = LeaderboardService(service, repo)
+    for i, pid in enumerate([10, 20, 30], start=1):
+        service.define_achievement(make_story(achievement_id=i, player_id=pid, points=i * 10))
+        service.unlock_achievement(i, 5)
+    assert board.get_leaderboard(limit=2) == [(30, 30), (20, 20)]
+
+
+# Basarim yokken tablo bos liste doner
+def test_leaderboard_empty_when_no_achievements():
+    repo, service = make_service()
+    assert LeaderboardService(service, repo).get_leaderboard() == []
+
+
+# Hic basarimi acmamis oyuncu tabloda sifir puanla yer alir
+def test_leaderboard_includes_zero_point_players():
+    repo, service = make_service()
+    board = LeaderboardService(service, repo)
+    service.define_achievement(make_story(achievement_id=1, player_id=10))
+    assert board.get_leaderboard() == [(10, 0)]
+
+
+# Limit toplam oyuncu sayisindan buyukse hepsi doner
+def test_leaderboard_limit_larger_than_players():
+    repo, service = make_service()
+    board = LeaderboardService(service, repo)
+    service.define_achievement(make_story(achievement_id=1, player_id=10))
+    assert len(board.get_leaderboard(limit=10)) == 1
+
+
+# ---------------------------------------------------------------
+# 9. Classmethod ve staticmethod testleri
+# ---------------------------------------------------------------
+
+# from_dict cagrildigi alt siniftan nesne uretir
+def test_from_dict_creates_subclass_instance():
+    data = {"achievement_id": 1, "player_id": 10, "game_id": 100, "points": 50, "chapter": 2}
+    a = StoryAchievement.from_dict(data)
+    assert isinstance(a, StoryAchievement)
+    assert a.chapter == 2
+
+
+# Eksik alanli sozlukten nesne uretilemez
+def test_from_dict_missing_field_raises_type_error():
+    with pytest.raises(TypeError):
+        StoryAchievement.from_dict({"achievement_id": 1})
+
+
+# from_dict_list her sozluk icin bir nesne uretir
+def test_from_dict_list_creates_all_objects():
+    rows = [
+        {"achievement_id": 1, "player_id": 10, "game_id": 100, "points": 50, "chapter": 2},
+        {"achievement_id": 2, "player_id": 10, "game_id": 100, "points": 80, "chapter": 5},
+    ]
+    result = StoryAchievement.from_dict_list(rows)
+    assert [a.chapter for a in result] == [2, 5]
+
+
+# Bos liste verilirse bos liste doner
+def test_from_dict_list_empty_returns_empty_list():
+    assert StoryAchievement.from_dict_list([]) == []
+
+
+# Yuzde hesabi 100'u gecmez
+def test_calculate_percentage_caps_at_100():
+    assert AchievementBase.calculate_percentage(250, 500) == 50
+    assert AchievementBase.calculate_percentage(900, 500) == 100
+
+
+# Hedef sifir ise yuzde hesabi hata verir
+def test_calculate_percentage_zero_target_raises():
+    with pytest.raises(ValueError):
+        AchievementBase.calculate_percentage(10, 0)
+
+
+# Hedef negatif ise yuzde hesabi hata verir
+def test_calculate_percentage_negative_target_raises():
+    with pytest.raises(ValueError):
+        AchievementBase.calculate_percentage(10, -5)
+
+
+# Negatif puan gecersiz sayilir
+def test_is_valid_points_negative_is_false():
+    assert AchievementBase.is_valid_points(-5) is False
+
+
+# Pozitif ve sifir puan gecerli sayilir
+def test_is_valid_points_accepts_zero_and_positive():
+    assert AchievementBase.is_valid_points(0) is True
+    assert AchievementBase.is_valid_points(10) is True
+
+
+# Bool ve yazi gecersiz sayilir
+def test_is_valid_points_rejects_bool_and_text():
+    assert AchievementBase.is_valid_points(True) is False
+    assert AchievementBase.is_valid_points("10") is False
+
+
+# ---------------------------------------------------------------
+# 10. Baslik ve gizli basarim testleri
+# ---------------------------------------------------------------
+
+# Baslik verilmezse varsayilan baslik kullanilir
+def test_default_title_is_set():
+    assert make_story().title == "Isimsiz basarim"
+
+
+# Bos baslik reddedilir
+def test_empty_title_raises_value_error():
+    with pytest.raises(ValueError):
+        make_hidden(title="   ")
+
+
+# Yazi olmayan baslik reddedilir
+def test_non_string_title_raises_type_error():
+    with pytest.raises(TypeError):
+        make_hidden(title=123)
+
+
+# Normal basarimda gorunen baslik gercek basliktir
+def test_normal_achievement_display_title_is_title():
+    assert make_story().get_display_title() == make_story().title
+
+
+# Gizli basarim olusturulunca alanlar dogru atanir
+def test_hidden_creation_sets_fields():
+    a = make_hidden()
+    assert a.title == "Gizli Hazine"
+    assert a.secret_target == 7
+    assert a.status == AchievementStatus.LOCKED
+
+
+# Gizli basarimin basligi acilana kadar gizlidir
+def test_hidden_title_masked_while_locked():
+    assert make_hidden().get_display_title() == "???"
+
+
+# Gizli basarim ilerlemedeyken de basligi gostermez
+def test_hidden_title_masked_while_in_progress():
+    a = make_hidden()
+    a.status = AchievementStatus.IN_PROGRESS
+    assert a.get_display_title() == "???"
+
+
+# Gizli basarim acilinca gercek baslik gorunur
+def test_hidden_title_revealed_after_unlock():
+    a = make_hidden()
+    a.unlock()
+    assert a.get_display_title() == "Gizli Hazine"
+
+
+# Geri alinan gizli basarimin basligi tekrar gizlenir
+def test_hidden_title_masked_again_after_revoke():
+    a = make_hidden()
+    a.unlock()
+    a.revoke()
+    assert a.get_display_title() == "???"
+
+
+# Gercek baslik gizliyken bile alan olarak okunabilir
+def test_hidden_real_title_still_stored():
+    assert make_hidden().title == "Gizli Hazine"
+
+
+# Gizli basarim odulu puan * gizli carpandir
+def test_hidden_reward():
+    assert make_hidden(points=50).calculate_rewards() == 150
+
+
+# Gizli basarim kosulu sinir degerinde dogru calisir
+def test_hidden_unlock_condition_boundary():
+    a = make_hidden(target=7)
+    assert a.check_unlock_condition(6) is False
+    assert a.check_unlock_condition(7) is True
+
+
+# Gizli hedef sifir olamaz
+def test_hidden_zero_secret_target_raises_value_error():
+    with pytest.raises(ValueError):
+        make_hidden(target=0)
+
+
+# Gizli hedef sayi olmalidir
+def test_hidden_non_number_secret_target_raises_type_error():
+    with pytest.raises(TypeError):
+        make_hidden(target="cok")
+
+
+# Gizli basarim servis uzerinden ilerlemeyle acilir
+def test_hidden_unlocked_by_update_progress():
+    repo, service = make_service()
+    service.define_achievement(make_hidden(achievement_id=4, target=7))
+    opened = service.update_progress(10, 100, 7)
+    assert [a.achievement_id for a in opened] == [4]
+
+
+# Gizli basarim from_dict ile uretilebilir
+def test_hidden_from_dict():
+    data = {"achievement_id": 4, "player_id": 10, "game_id": 100,
+            "points": 50, "title": "Sir", "secret_target": 3}
+    a = HiddenAchievement.from_dict(data)
+    assert isinstance(a, HiddenAchievement)
+    assert a.get_display_title() == "???"
+
+
+# Ayni cagri normal basarimda baslik, gizli basarimda maske dondurur
+def test_display_title_polymorphism():
+    titles = [a.get_display_title() for a in [make_story(), make_hidden()]]
+    assert titles == ["Isimsiz basarim", "???"]

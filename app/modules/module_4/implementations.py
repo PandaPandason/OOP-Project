@@ -84,6 +84,45 @@ class SkillAchievement(AchievementBase):
     def check_unlock_condition(self, progress):
         return progress >= self.targeted_score
 
+# Acilana kadar basligi gizli kalan basarim
+class HiddenAchievement(AchievementBase):
+    HIDDEN_MULTIPLIER = 3
+    HIDDEN_TITLE = "???"
+
+    # Ortak alanlari base'e gonderir, gizli hedefi ekler
+    def __init__(self, achievement_id, player_id, game_id, points, title, secret_target):
+        super().__init__(achievement_id, player_id, game_id, points, title)
+        self.secret_target = secret_target
+
+    # Gizli hedef degerini dondurur
+    @property
+    def secret_target(self):
+        return self._secret_target
+
+    # Gizli hedefin pozitif bir sayi olmasini zorunlu kilar
+    @secret_target.setter
+    def secret_target(self, value):
+        if not isinstance(value, (int, float)) or isinstance(value, bool):
+            raise TypeError("secret_target sayi olmalidir.")
+        if value <= 0:
+            raise ValueError("secret_target 0 ya da negatif olamaz.")
+        self._secret_target = value
+
+    # Puani gizli carpanla carpip tam sayi dondurur
+    def calculate_rewards(self):
+        return int(self.points * self.HIDDEN_MULTIPLIER)
+
+    # Ilerleme gizli hedefe ulasti mi kontrol eder
+    def check_unlock_condition(self, progress):
+        return progress >= self.secret_target
+
+    # Basarim acilana kadar gercek baslik yerine gizli baslik dondurur
+    def get_display_title(self):
+        if self.status == AchievementStatus.UNLOCKED:
+            return self.title
+        return self.HIDDEN_TITLE
+
+
 class AchievementService:
 
     def __init__(self, repository):
@@ -111,11 +150,6 @@ class AchievementService:
         achievements = self._repository.filter_by_player(player_id)
         return sum(a.points for a in achievements if a.status == AchievementStatus.UNLOCKED)
 
-    def update_progress(self,player_id,game_id,progress):
-        achievements = self._repository.filter_by_player(player_id)
-        game_achievements = [a for a in achievements if a.game_id == game_id]
-        newly_unlocked = []
-        
     def update_progress(self, player_id, game_id, progress):
         if progress < 0:
             raise ValueError("Ilerleme negatif olamaz.")
@@ -177,4 +211,3 @@ class LeaderboardService:
             
         leaderboard = sorted(leaderboard, key=lambda pair: pair[1], reverse=True)
         return leaderboard[:limit]
-
