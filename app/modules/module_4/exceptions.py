@@ -1,7 +1,7 @@
 #Hataların ana classı
 class AchievementError(Exception):
     pass
-#Achievementın yanlış 
+# Geçersiz başarım durum geçişi yapıldığında fırlatılan hata
 class InvalidStatusTransitionError(AchievementError):
     pass
 #Olmayan bir achievementı çağırınca gelen hata

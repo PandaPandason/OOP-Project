@@ -9,14 +9,15 @@ from app.modules.module_4.exceptions import (
     FriendError,
 )
 from app.modules.module_4.implementations import (
+    ACHIEVEMENT_TYPES,
     AchievementService,
     HiddenAchievement,
     SkillAchievement,
     SocialAchievement,
     StoryAchievement,
+    TimeAttackAchievement,
     LeaderboardService,
     SocialService,
-
 )
 from app.modules.module_4.repository import AchievementRepository
 
@@ -44,6 +45,11 @@ def make_social(achievement_id=3, player_id=10, game_id=100, points=40, friends=
 # Varsayilan degerlerle gizli basarim uretir
 def make_hidden(achievement_id=4, player_id=10, game_id=100, points=50, title="Gizli Hazine", target=7):
     return HiddenAchievement(achievement_id, player_id, game_id, points, title, target)
+
+
+# Varsayilan degerlerle hiz basarimi uretir
+def make_time_attack(achievement_id=5, player_id=10, game_id=100, points=60, max_seconds=45):
+    return TimeAttackAchievement(achievement_id, player_id, game_id, points, max_seconds)
 
 
 # Bos bir repository ve ona bagli servis uretir
@@ -781,3 +787,279 @@ def test_hidden_from_dict():
 def test_display_title_polymorphism():
     titles = [a.get_display_title() for a in [make_story(), make_hidden()]]
     assert titles == ["Isimsiz basarim", "???"]
+
+
+# ---------------------------------------------------------------
+# 11. TimeAttackAchievement testleri
+# ---------------------------------------------------------------
+
+# Hiz basarimi alanlari dogru atanir
+def test_time_attack_creation_sets_fields():
+    a = make_time_attack()
+    assert a.points == 60
+    assert a.max_seconds == 45
+    assert a.status == AchievementStatus.LOCKED
+
+
+# Hiz basarimi sure siniri sifir veya negatif olamaz
+def test_time_attack_non_positive_seconds_raises():
+    with pytest.raises(ValueError):
+        make_time_attack(max_seconds=0)
+    with pytest.raises(ValueError):
+        make_time_attack(max_seconds=-10)
+
+
+# Hiz basarimi sure siniri sayi olmalidir
+def test_time_attack_invalid_type_raises():
+    with pytest.raises(TypeError):
+        make_time_attack(max_seconds="hizli")
+    with pytest.raises(TypeError):
+        make_time_attack(max_seconds=True)
+
+
+# Hiz basarimi odulu puan + hiz bonusudur
+def test_time_attack_reward():
+    assert make_time_attack(points=60).calculate_rewards() == 85
+
+
+# Hiz basarimi sadece pozitif ve sinir icindeki surede acilir
+def test_time_attack_unlock_condition_boundary():
+    a = make_time_attack(max_seconds=45)
+    assert a.check_unlock_condition(0) is False
+    assert a.check_unlock_condition(30) is True
+    assert a.check_unlock_condition(45) is True
+    assert a.check_unlock_condition(46) is False
+
+
+# ---------------------------------------------------------------
+# 12. Sozluk donusumu (to_dict) ve ozet (get_summary) testleri
+# ---------------------------------------------------------------
+
+# Alt siniflar to_dict ile kendi ozel alanlarini da dondurur
+def test_subclasses_to_dict_include_specific_fields():
+    assert make_story().to_dict()["chapter"] == 2
+    assert make_skill().to_dict()["targeted_score"] == 500
+    assert make_social().to_dict()["required_friends"] == 3
+    assert make_hidden().to_dict()["secret_target"] == 7
+    assert make_time_attack().to_dict()["max_seconds"] == 45
+
+
+# get_summary durum, gorunen baslik ve odul bilgisini icerir
+def test_get_summary_uses_display_title_and_reward():
+    hidden = make_hidden(points=50, title="Sirli Oda")
+    assert hidden.get_summary() == "[locked] ??? (150 odul)"
+    hidden.unlock()
+    assert hidden.get_summary() == "[unlocked] Sirli Oda (150 odul)"
+
+
+# ---------------------------------------------------------------
+# 13. Gelismis Repository testleri (filtreler ve JSON)
+# ---------------------------------------------------------------
+
+# Duruma gore filtre sadece eslesen durumdaki basarimlari dondurur
+def test_repository_filter_by_status():
+    repo = AchievementRepository()
+    a1 = make_story(achievement_id=1)
+    a2 = make_skill(achievement_id=2)
+    a1.unlock()
+    repo.add(a1)
+    repo.add(a2)
+    unlocked = repo.filter_by_status(AchievementStatus.UNLOCKED)
+    assert [a.achievement_id for a in unlocked] == [1]
+
+
+# Durum filtresine gecersiz tip verilirse TypeError firlatir
+def test_repository_filter_by_status_invalid_type_raises():
+    with pytest.raises(TypeError):
+        AchievementRepository().filter_by_status("unlocked")
+
+
+# Ture gore filtre sadece ilgili alt sinif nesnelerini dondurur
+def test_repository_filter_by_type():
+    repo = AchievementRepository()
+    repo.add(make_story(achievement_id=1))
+    repo.add(make_skill(achievement_id=2))
+    repo.add(make_time_attack(achievement_id=3))
+    result = repo.filter_by_type(TimeAttackAchievement)
+    assert [a.achievement_id for a in result] == [3]
+
+
+# Tur filtresine sinif disi deger verilirse TypeError firlatir
+def test_repository_filter_by_type_invalid_raises():
+    with pytest.raises(TypeError):
+        AchievementRepository().filter_by_type("StoryAchievement")
+
+
+# count metodu depodaki toplam kayit sayisini dondurur
+def test_repository_count():
+    repo = AchievementRepository()
+    assert repo.count() == 0
+    repo.add(make_story(achievement_id=1))
+    repo.add(make_skill(achievement_id=2))
+    assert repo.count() == 2
+
+
+# Basarimlar JSON dosyasina kaydedilip ayni durumla geri yuklenebilir
+def test_repository_save_and_load_json(tmp_path):
+    file_path = tmp_path / "achievements.json"
+    repo = AchievementRepository()
+    story = make_story(achievement_id=1, points=50, chapter=3)
+    story.unlock()
+    hidden = make_hidden(achievement_id=2, title="Gizli", target=5)
+    speed = make_time_attack(achievement_id=3, max_seconds=30)
+    repo.add(story)
+    repo.add(hidden)
+    repo.add(speed)
+    repo.save_to_json(file_path)
+
+    restored = AchievementRepository()
+    loaded = restored.load_from_json(file_path, ACHIEVEMENT_TYPES)
+    assert len(loaded) == 3
+    assert isinstance(restored.find_by_id(1), StoryAchievement)
+    assert restored.find_by_id(1).status == AchievementStatus.UNLOCKED
+    assert isinstance(restored.find_by_id(2), HiddenAchievement)
+    assert isinstance(restored.find_by_id(3), TimeAttackAchievement)
+
+
+# JSON dosyasinda bilinmeyen basarim turu varsa hata firlatir
+def test_repository_load_unknown_type_raises(tmp_path):
+    file_path = tmp_path / "bad.json"
+    file_path.write_text('[{"type": "UnknownType", "achievement_id": 1}]', encoding="utf-8")
+    with pytest.raises(AchievementError):
+        AchievementRepository().load_from_json(file_path, ACHIEVEMENT_TYPES)
+
+
+# ---------------------------------------------------------------
+# 14. Gelismis AchievementService testleri
+# ---------------------------------------------------------------
+
+# calculate_total_rewards sadece acilmis basarimlarin odullerini toplar
+def test_calculate_total_rewards():
+    repo, service = make_service()
+    service.define_achievement(make_story(achievement_id=1, points=50, chapter=2))
+    service.define_achievement(make_time_attack(achievement_id=2, points=60, max_seconds=45))
+    service.define_achievement(make_skill(achievement_id=3, points=100, target=500))
+    service.unlock_achievement(1, 2)
+    service.unlock_achievement(2, 30)
+    assert service.calculate_total_rewards(10) == 70 + 85
+
+
+# get_unlocked_by_game sadece ilgili oyunda acilmis basarimlari dondurur
+def test_get_unlocked_by_game():
+    repo, service = make_service()
+    service.define_achievement(make_story(achievement_id=1, game_id=100))
+    service.define_achievement(make_story(achievement_id=2, game_id=200))
+    service.define_achievement(make_skill(achievement_id=3, game_id=100))
+    service.unlock_achievement(1, 5)
+    service.unlock_achievement(2, 5)
+    result = service.get_unlocked_by_game(10, 100)
+    assert [a.achievement_id for a in result] == [1]
+
+
+# get_player_stats oyuncunun tum durum sayilarini ve oranini hesaplar
+def test_get_player_stats_summary():
+    repo, service = make_service()
+    service.define_achievement(make_story(achievement_id=1, points=50, chapter=2))
+    service.define_achievement(make_skill(achievement_id=2, points=80, target=500))
+    service.define_achievement(make_social(achievement_id=3, points=40, friends=3))
+    service.define_achievement(make_time_attack(achievement_id=4, points=60, max_seconds=45))
+    service.unlock_achievement(1, 2)
+    service.unlock_achievement(4, 20)
+    service.revoke_achievement(4)
+    service.update_progress(10, 100, 10)
+    stats = service.get_player_stats(10)
+    assert stats["total"] == 4
+    assert stats["unlocked"] == 2
+    assert stats["in_progress"] == 1
+    assert stats["revoked"] == 1
+    assert stats["locked"] == 0
+    assert stats["total_points"] == 90
+    assert stats["total_rewards"] == 125
+    assert stats["completion_rate"] == 50.0
+
+
+# Basarimi olmayan oyuncunun istatistikleri sifirdir
+def test_get_player_stats_empty_player():
+    repo, service = make_service()
+    stats = service.get_player_stats(999)
+    assert stats["total"] == 0
+    assert stats["completion_rate"] == 0.0
+
+
+# ---------------------------------------------------------------
+# 15. Gelismis SocialService ve LeaderboardService testleri
+# ---------------------------------------------------------------
+
+# are_friends ve get_friend_count arkadaslik durumunu dogru raporlar
+def test_social_are_friends_and_count():
+    social = SocialService()
+    social.add_friend(1, 2)
+    social.add_friend(1, 3)
+    assert social.are_friends(1, 2) is True
+    assert social.are_friends(2, 3) is False
+    assert social.get_friend_count(1) == 2
+    assert social.get_friend_count(99) == 0
+
+
+# get_mutual_friends iki oyuncunun ortak arkadaslarini sirali dondurur
+def test_social_get_mutual_friends():
+    social = SocialService()
+    social.add_friend(1, 2)
+    social.add_friend(1, 3)
+    social.add_friend(4, 2)
+    social.add_friend(4, 3)
+    social.add_friend(4, 5)
+    assert social.get_mutual_friends(1, 4) == [2, 3]
+
+
+# suggest_friends ortak arkadas sayisi en cok olandan baslayarak oneri verir
+def test_social_suggest_friends_ranked_by_mutual_count():
+    social = SocialService()
+    social.add_friend(1, 2)
+    social.add_friend(1, 3)
+    social.add_friend(2, 4)
+    social.add_friend(3, 4)
+    social.add_friend(2, 5)
+    assert social.suggest_friends(1) == [4, 5]
+
+
+# get_game_leaderboard sadece ilgili oyundaki puanlari siralar
+def test_game_leaderboard_filters_by_game():
+    repo, service = make_service()
+    board = LeaderboardService(service, repo)
+    service.define_achievement(make_story(achievement_id=1, player_id=10, game_id=100, points=50))
+    service.define_achievement(make_story(achievement_id=2, player_id=10, game_id=200, points=200))
+    service.define_achievement(make_story(achievement_id=3, player_id=20, game_id=100, points=80))
+    service.unlock_achievement(1, 5)
+    service.unlock_achievement(2, 5)
+    service.unlock_achievement(3, 5)
+    assert board.get_game_leaderboard(100) == [(20, 80), (10, 50)]
+    assert board.get_game_leaderboard(200) == [(10, 200)]
+
+
+# get_friends_leaderboard sadece oyuncu ve arkadaslarini icerir
+def test_friends_leaderboard_includes_only_player_and_friends():
+    repo, service = make_service()
+    social = SocialService()
+    board = LeaderboardService(service, repo)
+    service.define_achievement(make_story(achievement_id=1, player_id=10, points=50))
+    service.define_achievement(make_story(achievement_id=2, player_id=20, points=90))
+    service.define_achievement(make_story(achievement_id=3, player_id=30, points=150))
+    service.unlock_achievement(1, 5)
+    service.unlock_achievement(2, 5)
+    service.unlock_achievement(3, 5)
+    social.add_friend(10, 20)
+    assert board.get_friends_leaderboard(10, social) == [(20, 90), (10, 50)]
+
+
+# get_player_rank oyuncunun siralamasini dondurur, yoksa None verir
+def test_leaderboard_get_player_rank():
+    repo, service = make_service()
+    board = LeaderboardService(service, repo)
+    service.define_achievement(make_story(achievement_id=1, player_id=10, points=50))
+    service.define_achievement(make_story(achievement_id=2, player_id=20, points=100))
+    service.unlock_achievement(1, 5)
+    service.unlock_achievement(2, 5)
+    assert board.get_player_rank(20) == 1
+    assert board.get_player_rank(10) == 2
+    assert board.get_player_rank(999) is None

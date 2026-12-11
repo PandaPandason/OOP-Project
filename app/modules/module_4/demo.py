@@ -2,6 +2,8 @@ from .implementations import (
     StoryAchievement,
     SkillAchievement,
     SocialAchievement,
+    HiddenAchievement,
+    TimeAttackAchievement,
     AchievementService,
     SocialService,
     LeaderboardService,
@@ -27,7 +29,7 @@ def try_action(title, action):
 def show_polymorphism(achievements):
     print_title("Cok bicimlilik")
     for a in achievements:
-        print(type(a).__name__, "odul:", a.calculate_rewards())
+        print(type(a).__name__, "odul:", a.calculate_rewards(), "| ozet:", a.get_summary())
     for a in achievements:
         print(type(a).__name__, "ilerleme 2 ile acilir mi:", a.check_unlock_condition(2))
 
@@ -39,17 +41,17 @@ def print_unlocked(player_id, game_id, progress, service):
     print("Oyuncu", player_id, "ilerleme", progress, "-> acilanlar:", ids)
 
 
-# Basarim tanimlama, ilerleme, puan ve liderlik tablosu senaryosu
+# Basarim tanimlama, ilerleme, istatistik ve liderlik tablosu senaryosu
 def run_achievement_scenario(service, board):
     print_title("Basarim tanimlama")
-    story = service.define_achievement(StoryAchievement(1, 10, 100, 50, 2))
-    skill = service.define_achievement(SkillAchievement(2, 10, 100, 80, 500))
-    social = service.define_achievement(SocialAchievement(3, 10, 100, 40, 3))
-    service.define_achievement(StoryAchievement(4, 20, 100, 70, 1))
-    service.define_achievement(StoryAchievement(5, 10, 200, 60, 1))
+    story = service.define_achievement(StoryAchievement(1, 10, 100, 50, 2, "Ilk Bolum"))
+    skill = service.define_achievement(SkillAchievement(2, 10, 100, 80, 500, "Yuksek Skor"))
+    social = service.define_achievement(SocialAchievement(3, 10, 100, 40, 3, "Sosyal Oyuncu"))
+    hidden = service.define_achievement(HiddenAchievement(4, 20, 100, 70, "Gizli Hazine", 1))
+    speed = service.define_achievement(TimeAttackAchievement(5, 10, 200, 60, 45, "Hiz Ustasi"))
     print("5 basarim tanimlandi")
 
-    show_polymorphism([story, skill, social])
+    show_polymorphism([story, skill, social, hidden, speed])
 
     print_title("Classmethod ve staticmethod")
     from_data = SkillAchievement.from_dict(
@@ -64,24 +66,31 @@ def run_achievement_scenario(service, board):
     print("Skill durumu:", skill.status.value, "| Social durumu:", social.status.value)
     print_unlocked(10, 100, 500, service)
     print_unlocked(20, 100, 1, service)
+    print_unlocked(10, 200, 30, service)
+    print("Acildiktan sonra gizli baslik:", hidden.get_display_title())
 
-    print_title("Puan ve liderlik tablosu")
-    print("Oyuncu 10 toplam puan:", service.calculate_total_points(10))
-    print("Liderlik tablosu:", board.get_leaderboard())
-    print("Ilk 1 oyuncu:", board.get_leaderboard(limit=1))
+    print_title("Puan, istatistik ve liderlik tablosu")
+    print("Oyuncu 10 istatistikleri:", service.get_player_stats(10))
+    print("Genel liderlik tablosu:", board.get_leaderboard())
+    print("Oyun 100 liderlik tablosu:", board.get_game_leaderboard(100))
+    print("Oyuncu 10 sirasi:", board.get_player_rank(10))
 
     print_title("Basarimi geri alma")
     service.revoke_achievement(2)
     print("Geri alindiktan sonra oyuncu 10 puani:", service.calculate_total_points(10))
 
 
-# Arkadas ekleme, listeleme ve cikarma senaryosu
-def run_social_scenario(social_service):
-    print_title("Arkadaslik")
+# Arkadas ekleme, ortak arkadas, oneri ve arkadas liderlik tablosu senaryosu
+def run_social_scenario(social_service, board):
+    print_title("Arkadaslik ve sosyal ozellikler")
     social_service.add_friend(10, 20)
     social_service.add_friend(10, 30)
+    social_service.add_friend(20, 40)
+    social_service.add_friend(30, 40)
     print("Oyuncu 10 arkadaslari:", sorted(social_service.get_friends(10)))
-    print("Oyuncu 20 arkadaslari:", social_service.get_friends(20))
+    print("Oyuncu 10 ve 40 ortak arkadaslari:", social_service.get_mutual_friends(10, 40))
+    print("Oyuncu 10 icin arkadas onerileri:", social_service.suggest_friends(10))
+    print("Oyuncu 10 arkadas liderlik tablosu:", board.get_friends_leaderboard(10, social_service))
     social_service.remove_friend(10, 20)
     print("Cikarma sonrasi oyuncu 10:", social_service.get_friends(10))
 
@@ -109,7 +118,7 @@ def main():
     board = LeaderboardService(service, repo)
 
     run_achievement_scenario(service, board)
-    run_social_scenario(social_service)
+    run_social_scenario(social_service, board)
     run_error_scenario(service, social_service)
 
 

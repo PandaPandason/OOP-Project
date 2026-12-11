@@ -1,0 +1,42 @@
+[
+  {
+    "game_id": 100,
+    "title": "Yildiz Yolculugu",
+    "genre": "RPG",
+    "min_tier": 1,
+    "play_count": 3,
+    "status": "published",
+    "tur": "singleplayer",
+    "chapter_count": 3
+  },
+  {
+    "game_id": 200,
+    "title": "Arena Efsaneleri",
+    "genre": "Aksiyon",
+    "min_tier": 1,
+    "play_count": 5,
+    "status": "published",
+    "tur": "multiplayer",
+    "max_players": 4
+  },
+  {
+    "game_id": 300,
+    "title": "Sanal Evren VR",
+    "genre": "Simulasyon",
+    "min_tier": 2,
+    "play_count": 0,
+    "status": "maintenance",
+    "tur": "vr",
+    "required_vr_headset": "Meta Quest 3"
+  },
+  {
+    "game_id": 400,
+    "title": "Eski Imparatorluk",
+    "genre": "Strateji",
+    "min_tier": 1,
+    "play_count": 1,
+    "status": "removed",
+    "tur": "strategy",
+    "map_size": 32
+  }
+]
